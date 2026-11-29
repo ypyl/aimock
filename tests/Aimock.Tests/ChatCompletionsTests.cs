@@ -432,6 +432,125 @@ public sealed class ChatCompletionsTests : IDisposable
             JsonDocument.Parse(body).RootElement.GetProperty("object").GetString());
     }
 
+    private static string ToolRequest(bool stream = false) => JsonSerializer.Serialize(new
+    {
+        model = "gpt-4o-mini",
+        messages = new object[] { new { role = "user", content = "what's the weather" } },
+        tools = new object[]
+        {
+            new
+            {
+                type = "function",
+                function = new
+                {
+                    name = "get_weather",
+                    parameters = new
+                    {
+                        type = "object",
+                        required = new[] { "city" },
+                        properties = new { city = new { type = "string" } },
+                    },
+                },
+            },
+        },
+        stream,
+    });
+
+    [Fact(DisplayName = "A request with tools gets a tool call for the first tool with schema-conforming arguments")]
+    public async Task A_tool_request_gets_a_tool_call_with_conforming_arguments()
+    {
+        using var factory = Factory("fake");
+
+        var (status, body) = await PostChatAsync(factory, ToolRequest());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var choice = JsonDocument.Parse(body).RootElement.GetProperty("choices")[0];
+        Assert.Equal("tool_calls", choice.GetProperty("finish_reason").GetString());
+        var message = choice.GetProperty("message");
+        Assert.Equal(JsonValueKind.Null, message.GetProperty("content").ValueKind);
+        var toolCall = message.GetProperty("tool_calls")[0];
+        Assert.Equal("get_weather", toolCall.GetProperty("function").GetProperty("name").GetString());
+        Assert.StartsWith("call-", toolCall.GetProperty("id").GetString());
+        var arguments = JsonDocument.Parse(toolCall.GetProperty("function").GetProperty("arguments").GetString()!)
+            .RootElement;
+        Assert.Equal("city", arguments.GetProperty("city").GetString());
+    }
+
+    [Fact(DisplayName = "A streaming request with tools carries the tool call in one event")]
+    public async Task A_streaming_tool_request_carries_the_call_in_one_event()
+    {
+        using var factory = Factory("fake");
+
+        var (_, body, contentType) = await PostChatMimeAsync(factory, ToolRequest(stream: true));
+
+        Assert.Equal("text/event-stream", contentType);
+        var chunks = ParseEvents(body);
+        var delta = chunks[0].GetProperty("choices")[0].GetProperty("delta");
+        var toolCall = delta.GetProperty("tool_calls")[0];
+        Assert.Equal("get_weather", toolCall.GetProperty("function").GetProperty("name").GetString());
+        var arguments = JsonDocument.Parse(toolCall.GetProperty("function").GetProperty("arguments").GetString()!)
+            .RootElement;
+        Assert.Equal("city", arguments.GetProperty("city").GetString());
+        Assert.Equal(
+            "tool_calls",
+            chunks[1].GetProperty("choices")[0].GetProperty("finish_reason").GetString());
+    }
+
+    [Fact(DisplayName = "The turn after a tool result gets a plain answer")]
+    public async Task The_turn_after_a_tool_result_gets_a_plain_answer()
+    {
+        using var factory = Factory("fake");
+        var body = JsonSerializer.Serialize(new
+        {
+            model = "gpt-4o-mini",
+            messages = new object[]
+            {
+                new { role = "user", content = "what's the weather" },
+                new
+                {
+                    role = "assistant",
+                    content = (string?)null,
+                    tool_calls = new object[]
+                    {
+                        new
+                        {
+                            id = "call-1",
+                            type = "function",
+                            function = new { name = "get_weather", arguments = "{\"city\":\"city\"}" },
+                        },
+                    },
+                },
+                new { role = "tool", tool_call_id = "call-1", content = "sunny, 20C" },
+            },
+            tools = new object[]
+            {
+                new
+                {
+                    type = "function",
+                    function = new
+                    {
+                        name = "get_weather",
+                        parameters = new
+                        {
+                            type = "object",
+                            required = new[] { "city" },
+                            properties = new { city = new { type = "string" } },
+                        },
+                    },
+                },
+            },
+        });
+
+        var (status, responseBody) = await PostChatAsync(factory, body);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var choice = JsonDocument.Parse(responseBody).RootElement.GetProperty("choices")[0];
+        Assert.Equal("stop", choice.GetProperty("finish_reason").GetString());
+        var message = choice.GetProperty("message");
+        Assert.False(message.TryGetProperty("tool_calls", out _));
+        Assert.Contains("what's the weather", message.GetProperty("content").GetString());
+    }
+
     [Fact]
     public async Task Replay_without_a_recording_returns_404()
     {
