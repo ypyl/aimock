@@ -5,6 +5,11 @@ are in `AGENTS.md` under **Versions and changelog**.
 
 ## Unreleased
 
+- Fake mode answers tool requests with a tool call. A request that declares
+  `tools` gets one tool call for the first declared tool, with arguments that
+  conform to the tool's parameters schema and a deterministic call id; the
+  turn after a tool result gets a plain answer, so agent loops run and
+  terminate against fake mode. Streaming carries the tool call in one event.
 - Fake mode injects faults on demand. Two new settings: `Aimock:FaultRate`
   (fraction of requests that fault, 0 disables) and `Aimock:FaultKind`
   (`429`, `500`, `malformed`, or `cycle`). A tripping request gets a 429 with
