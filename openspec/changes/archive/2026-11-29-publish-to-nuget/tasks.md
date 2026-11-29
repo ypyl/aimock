@@ -36,8 +36,16 @@
       Verified by reading and `bash scripts/check-change.sh`.
 - [x] Run `bash scripts/verify.sh` and the review-change checklist.
       Verified by exit code 0, 31 tests passed.
-- [ ] First release: cut `aimock-v0.1.0` from a green trunk tip, let the
+- [x] First release: cut `aimock-v0.1.0` from a green trunk tip, let the
   publish run finish, run `bash scripts/smoke.sh 0.1.0`, and run the
   reconciliation proof.
-      Verified by the run URL, the smoke output, and both hashes matching
-      in the release's archive commit.
+      Verified at release time. Run 46310585958 succeeded and returned
+      `201 Created` from nuget.org; the package appeared on the gallery
+      about three minutes later. `smoke.sh 0.1.0` against nuget.org
+      printed `smoke: ok`. Link 2 of the proof held exactly: tag
+      `aimock-v0.1.0` is commit `0f8bdfe`, and the published nuspec
+      carries `commit="0f8bdfe…"`. Link 1 did NOT hold, and the reason is
+      recorded in `REPO-FACTS.md`: nuget.org appends `.signature.p7s`, so
+      the published package is never byte-identical to the uploaded one.
+      The proof as written in `reconciliation.md` is therefore wrong, and
+      the follow-up change `fix-reconciliation-proof` corrects it.
