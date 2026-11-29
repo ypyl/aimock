@@ -85,3 +85,12 @@ jobs:
           sha256sum .tmp/pkg/*.nupkg
           echo "### Published Aimock ${{ steps.version.outputs.value }}" >> "$GITHUB_STEP_SUMMARY"
           sha256sum .tmp/pkg/*.nupkg >> "$GITHUB_STEP_SUMMARY"
+
+      # The uploaded bytes are what a later reconciliation compares against:
+      # nuget.org appends .signature.p7s, so the published package can never
+      # match this hash. docs/release.md holds the proof.
+      - name: Keep the uploaded package
+        uses: actions/upload-artifact@v4
+        with:
+          name: aimock-uploaded-${{ steps.version.outputs.value }}
+          path: .tmp/pkg/*.nupkg

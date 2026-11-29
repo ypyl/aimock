@@ -18,6 +18,24 @@ Rules:
 - `dotnet test` from the repo root builds and runs the 8-test suite; confirmed
   2026-11-29 on the .NET 10.0.404 SDK.
 
+## Packaging and release
+
+- nuget.org appends a `.signature.p7s` entry (its own repository signature)
+  to every published package, so the published `.nupkg` is never
+  byte-identical to the one that was pushed; compare entries, not file
+  hashes. Evidence: the 0.1.0 release, 2026-11-29. The publish run hashed
+  `f9dc0164…`, the gallery served `5caedcf2…`, and unpacking both showed
+  `.signature.p7s` as the only added entry, with `LICENSE` matching
+  byte-for-byte.
+- A newly created package id was not downloadable for about three minutes
+  after the push returned `201 Created`; the flat container and the search
+  index were empty until then. Evidence: `Aimock` 0.1.0, 2026-11-29, polled
+  every 20 seconds.
+- `dotnet pack` is not byte-reproducible: two packs of `0.1.0` from the
+  same commit produced `649d1e52…` and `da96ca48…` because the nupkg
+  embeds file timestamps. Evidence: `publish-to-nuget` rehearsal,
+  2026-11-29. A rebuild-and-compare check therefore proves nothing.
+
 ## Environment
 
 - .NET SDK 10.0.404 is installed and builds the solution; confirmed 2026-11-29.
