@@ -22,5 +22,13 @@ public sealed class AimockOptions
     /// <summary>Model name advertised in fake responses and on /v1/models.</summary>
     public string FakeModel { get; set; } = "aimock-fake";
 
+    /// <summary>Fraction (0..1) of fake-mode requests answered with a fault
+    /// instead of a completion. Zero disables faulting.</summary>
+    public double FaultRate { get; set; } = 0;
+
+    /// <summary>Which fault a tripping request gets: "cycle", "429", "500",
+    /// or "malformed". Cycle rotates by request hash.</summary>
+    public string FaultKind { get; set; } = "cycle";
+
     public static string[] ValidModes => ["fake", "record", "replay"];
 }

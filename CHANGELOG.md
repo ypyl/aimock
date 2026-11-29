@@ -5,6 +5,12 @@ are in `AGENTS.md` under **Versions and changelog**.
 
 ## Unreleased
 
+- Fake mode injects faults on demand. Two new settings: `Aimock:FaultRate`
+  (fraction of requests that fault, 0 disables) and `Aimock:FaultKind`
+  (`429`, `500`, `malformed`, or `cycle`). A tripping request gets a 429 with
+  `Retry-After`, a 500, or a 200 with a non-JSON body, chosen
+  deterministically from the request hash. Retry and backoff paths of OpenAI
+  clients are now testable without network.
 - Fake mode streams. A `stream: true` chat-completions request now gets
   OpenAI chunk events (role, one event per word of the same content a
   non-streaming request would get, finish, `[DONE]`), and

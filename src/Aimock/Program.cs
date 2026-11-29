@@ -30,7 +30,7 @@ app.MapGet("/healthz", () => Results.Json(new { mode = options.Mode }));
 app.MapGet("/v1/models", () => Results.Text(
     FakeResponses.ModelList(options.FakeModel), "application/json"));
 
-app.MapPost("/v1/chat/completions", async (HttpRequest request) =>
+app.MapPost("/v1/chat/completions", async (HttpRequest request, HttpResponse response) =>
 {
     using var bodyReader = new StreamReader(request.Body, Encoding.UTF8);
     var body = await bodyReader.ReadToEndAsync();
@@ -58,17 +58,19 @@ app.MapPost("/v1/chat/completions", async (HttpRequest request) =>
 
     return options.Mode.ToLowerInvariant() switch
     {
-        "fake" => wantsStream
-            ? Results.Stream(
-                async output =>
-                {
-                    foreach (var chunkEvent in FakeResponses.StreamEvents(body, options.FakeModel))
+        "fake" => FaultResult(options, hash, response) is { } fault
+            ? fault
+            : wantsStream
+                ? Results.Stream(
+                    async output =>
                     {
-                        await output.WriteAsync(Encoding.UTF8.GetBytes(chunkEvent + "\n\n"));
-                        await output.FlushAsync();
-                    }
-                }, "text/event-stream")
-            : Results.Text(
+                        foreach (var chunkEvent in FakeResponses.StreamEvents(body, options.FakeModel))
+                        {
+                            await output.WriteAsync(Encoding.UTF8.GetBytes(chunkEvent + "\n\n"));
+                            await output.FlushAsync();
+                        }
+                    }, "text/event-stream")
+                : Results.Text(
                 FakeResponses.ChatCompletion(body, options.FakeModel), "application/json"),
 
         "replay" => store.Find(hash) is { } recording
@@ -88,6 +90,48 @@ app.MapPost("/v1/chat/completions", async (HttpRequest request) =>
         _ => Results.BadRequest(new { error = new { message = $"Unknown mode '{options.Mode}'." } }),
     };
 });
+
+static IResult? FaultResult(AimockOptions options, string hash, HttpResponse response)
+{
+    if (options.FaultRate <= 0)
+    {
+        return null;
+    }
+
+    // The request hash decides, deterministically: its first 8 hex digits are a
+    // uniform fraction, and a trip is any fraction below the configured rate.
+    var fraction = long.Parse(hash[..8], System.Globalization.NumberStyles.HexNumber)
+        / (double)0x1_0000_0000L;
+    if (fraction >= options.FaultRate)
+    {
+        return null;
+    }
+
+    var kind = options.FaultKind.ToLowerInvariant() switch
+    {
+        "429" => 0,
+        "500" => 1,
+        "malformed" => 2,
+        _ => Convert.ToInt32(hash.Substring(8, 2), 16) % 3, // cycle
+    };
+
+    return kind switch
+    {
+        0 => RateLimited(response),
+        1 => Results.Json(
+            new { error = new { message = "The server had an error while processing your request. (aimock fault)", type = "server_error" } },
+            statusCode: StatusCodes.Status500InternalServerError),
+        _ => Results.Text("aimock fault: this body is intentionally not JSON{{", "application/json"),
+    };
+
+    static IResult RateLimited(HttpResponse response)
+    {
+        response.Headers["Retry-After"] = "1";
+        return Results.Json(
+            new { error = new { message = "Rate limit reached for requests. (aimock fault)", type = "rate_limit_error" } },
+            statusCode: StatusCodes.Status429TooManyRequests);
+    }
+}
 
 static async Task<IResult> RecordAsync(
     IHttpClientFactory http, AimockOptions options, RecordingsStore store,

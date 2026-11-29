@@ -44,7 +44,9 @@ the latter two.
     "UpstreamBaseUrl": "https://api.openai.com/v1",
     "UpstreamApiKey": "",
     "UpstreamHeaders": { "x-opencode-session": "my-tests" },
-    "FakeModel": "aimock-fake"
+    "FakeModel": "aimock-fake",
+    "FaultRate": 0,
+    "FaultKind": "cycle"
   }
 }
 ```
@@ -53,6 +55,13 @@ the latter two.
 caller's own Authorization header is forwarded. `UpstreamHeaders` carries any
 headers a gateway requires (OpenCode Go, for instance, rejects requests without
 `x-opencode-session`).
+
+Fault injection, fake mode only: `FaultRate` is the fraction of requests that
+get a fault instead of an answer (0 disables it), and `FaultKind` picks which:
+`429` (with `Retry-After: 1` and an OpenAI-shaped rate-limit body), `500`
+(server-error body), `malformed` (200 with a body that is not JSON), or
+`cycle` to rotate through all three. The decision comes from the request hash,
+so the same request always gets the same fault and tests stay deterministic.
 
 ## Usage
 
@@ -86,9 +95,9 @@ traffic can hold private content.
 ## Development
 
 ```bash
-dotnet test     # 15 tests: fake determinism, streaming, structured output,
-                # replay miss, record/replay roundtrip, auth and header
-                # forwarding, models list
+dotnet test     # 20 tests: fake determinism, streaming, structured output,
+                # fault injection, replay miss, record/replay roundtrip, auth
+                # and header forwarding, models list
 ```
 
 Layout: `src/Aimock` (the tool), `tests/Aimock.Tests` (xUnit over

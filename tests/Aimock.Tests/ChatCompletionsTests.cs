@@ -26,13 +26,15 @@ public sealed class ChatCompletionsTests : IDisposable
 
     private WebApplicationFactory<Program> Factory(
         string mode, FakeUpstreamHandler? upstream = null, string? apiKey = "test-key",
-        string? sessionHeader = null)
+        string? sessionHeader = null, double faultRate = 0, string faultKind = "cycle")
     {
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("Aimock:Mode", mode);
             b.UseSetting("Aimock:RecordingsPath", _recordings);
             b.UseSetting("Aimock:UpstreamApiKey", apiKey);
+            b.UseSetting("Aimock:FaultRate", faultRate.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            b.UseSetting("Aimock:FaultKind", faultKind);
             if (sessionHeader is not null)
             {
                 b.UseSetting("Aimock:UpstreamHeaders:x-opencode-session", sessionHeader);
@@ -366,6 +368,68 @@ public sealed class ChatCompletionsTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, replayStatus);
         Assert.Equal(canned, replayBody);
         Assert.Equal("text/event-stream", replayContentType);
+    }
+
+    [Fact(DisplayName = "A 429 fault carries Retry-After and an OpenAI-shaped body")]
+    public async Task A_429_fault_carries_retry_after()
+    {
+        using var factory = Factory("fake", faultRate: 1.0, faultKind: "429");
+
+        var response = await factory.CreateClient().PostAsync(
+            "/v1/chat/completions",
+            new StringContent(RequestBody, Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal("1", response.Headers.GetValues("Retry-After").Single());
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("rate_limit_error", body);
+    }
+
+    [Fact(DisplayName = "A 500 fault carries a server-error body")]
+    public async Task A_500_fault_carries_a_server_error_body()
+    {
+        using var factory = Factory("fake", faultRate: 1.0, faultKind: "500");
+
+        var (status, body) = await PostChatAsync(factory, RequestBody);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, status);
+        Assert.Contains("server_error", body);
+    }
+
+    [Fact(DisplayName = "A malformed fault answers 200 with a body that is not JSON")]
+    public async Task A_malformed_fault_answers_a_body_that_is_not_json()
+    {
+        using var factory = Factory("fake", faultRate: 1.0, faultKind: "malformed");
+
+        var (status, body) = await PostChatAsync(factory, RequestBody);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.ThrowsAny<JsonException>(() => JsonDocument.Parse(body));
+    }
+
+    [Fact(DisplayName = "The same request always gets the same fault")]
+    public async Task The_same_request_always_gets_the_same_fault()
+    {
+        using var factory = Factory("fake", faultRate: 1.0, faultKind: "cycle");
+
+        var (firstStatus, firstBody) = await PostChatAsync(factory, RequestBody);
+        var (secondStatus, secondBody) = await PostChatAsync(factory, RequestBody);
+
+        Assert.Equal(firstStatus, secondStatus);
+        Assert.Equal(firstBody, secondBody);
+    }
+
+    [Fact(DisplayName = "Zero rate keeps the normal answer")]
+    public async Task Zero_rate_keeps_the_normal_answer()
+    {
+        using var factory = Factory("fake", faultRate: 0);
+
+        var (status, body) = await PostChatAsync(factory, RequestBody);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(
+            "chat.completion",
+            JsonDocument.Parse(body).RootElement.GetProperty("object").GetString());
     }
 
     [Fact]
