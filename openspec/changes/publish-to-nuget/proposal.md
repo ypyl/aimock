@@ -74,3 +74,15 @@ Level: L3, because a published version cannot be undone.
 - Artifact: openspec/changes/publish-to-nuget/specs/embedding/spec.md sha256:90c6b27861bda3662f49b10191b8bae1c3c95370d9f7de84a0df5ec62a47782f
 - Artifact: openspec/changes/publish-to-nuget/proposal.md sha256:cfe4cd8fd844185abfbb3c4777788a52f8d097ddb74cfc4d963d0767a7f768c0
 - Words: "(none)"
+- Gate: L3 evidence (rehearsal, rollback, reconciliation)
+- Approved by: Yauhen Pyl
+- Approved at: 2026-11-29
+- Artifact: adr/0003-publish-to-nuget.md sha256:c51ded4395f92bc9260250e150880b062f19c85ac62090b0961decf569fc7dfe
+- Artifact: openspec/changes/publish-to-nuget/proposal.md sha256:cfe4cd8fd844185abfbb3c4777788a52f8d097ddb74cfc4d963d0767a7f768c0
+- Artifact: openspec/changes/publish-to-nuget/specs/embedding/spec.md sha256:90c6b27861bda3662f49b10191b8bae1c3c95370d9f7de84a0df5ec62a47782f
+- Artifact: openspec/changes/publish-to-nuget/design.md sha256:31831902488f69243f0a90b4db5d177d0925902a310c4639196ac2db61a599b6
+- Evidence read before approval, hashed here because the gate page does not render these files:
+  - openspec/changes/publish-to-nuget/rehearsal.md sha256:0116e48e40b5e5b8cc97170cb561ae3fcb3e5e1e87ea980e10fd1e7d2509f948
+  - openspec/changes/publish-to-nuget/rollback.md sha256:dfbb43227acbfdd8a7407e41a0590a68d7c9ed41b7438c0cad9af380d45dbb43
+  - openspec/changes/publish-to-nuget/reconciliation.md sha256:ae9e8104591aa9a64524aa8981dbd215f269d0f4ac71bcad01d90aa159b641c9
+- Words: "(none)"
