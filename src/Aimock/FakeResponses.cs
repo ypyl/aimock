@@ -18,7 +18,7 @@ public static class FakeResponses
                 ? m.GetString()!
                 : fakeModel;
 
-        var lastUser = LastUserMessage(doc);
+        var content = StructuredContent(doc) ?? FakeContent(LastUserMessage(doc));
         var id = "chatcmpl-" + IdPart(requestBody);
         var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -33,12 +33,41 @@ public static class FakeResponses
                 new
                 {
                     index = 0,
-                    message = new { role = "assistant", content = FakeContent(lastUser) },
+                    message = new { role = "assistant", content },
                     finish_reason = "stop",
                 },
             },
             usage = new { prompt_tokens = 0, completion_tokens = 0, total_tokens = 0 },
         }, Json);
+    }
+
+    /// <summary>JSON content for a request that asks for one, or null when the echo answer fits.</summary>
+    internal static string? StructuredContent(JsonDocument doc)
+    {
+        if (!doc.RootElement.TryGetProperty("response_format", out var format)
+            || format.ValueKind != JsonValueKind.Object
+            || !format.TryGetProperty("type", out var typeValue)
+            || typeValue.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        switch (typeValue.GetString())
+        {
+            case "json_object":
+                return "{}";
+
+            case "json_schema":
+                return format.TryGetProperty("json_schema", out var wrapper)
+                    && wrapper.ValueKind == JsonValueKind.Object
+                    && wrapper.TryGetProperty("schema", out var schema)
+                    && schema.ValueKind == JsonValueKind.Object
+                        ? SchemaInstances.Build(schema)
+                        : "{}";
+
+            default:
+                return null;
+        }
     }
 
     public static string ModelList(string fakeModel) =>

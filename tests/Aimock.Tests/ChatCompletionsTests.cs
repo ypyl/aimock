@@ -56,7 +56,7 @@ public sealed class ChatCompletionsTests : IDisposable
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    [Fact]
+    [Fact(DisplayName = "A request without response_format repeats the last user message")]
     public async Task Fake_mode_returns_a_chat_completion_echoing_the_last_user_message()
     {
         using var factory = Factory("fake");
@@ -72,7 +72,7 @@ public sealed class ChatCompletionsTests : IDisposable
         Assert.Contains("hello from the test", content);
     }
 
-    [Fact]
+    [Fact(DisplayName = "An identical request returns the same response id")]
     public async Task Fake_mode_is_deterministic_for_the_same_request()
     {
         using var factory = Factory("fake");
@@ -83,6 +83,161 @@ public sealed class ChatCompletionsTests : IDisposable
         var firstId = JsonDocument.Parse(first).RootElement.GetProperty("id").GetString();
         var secondId = JsonDocument.Parse(second).RootElement.GetProperty("id").GetString();
         Assert.Equal(firstId, secondId);
+    }
+
+    private static async Task<JsonElement> AssistantContentAsync(
+        WebApplicationFactory<Program> factory, string body)
+    {
+        var (_, responseBody) = await PostChatAsync(factory, body);
+        var content = JsonDocument.Parse(responseBody).RootElement
+            .GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+        Assert.NotNull(content);
+        return JsonDocument.Parse(content!).RootElement;
+    }
+
+    [Fact(DisplayName = "A strict json_schema request returns conforming JSON content")]
+    public async Task Fake_mode_conforms_to_a_strict_json_schema()
+    {
+        using var factory = Factory("fake");
+        var body = """
+
+            {
+              "model": "gpt-4o-mini",
+              "messages": [{ "role": "user", "content": "make a calendar event" }],
+              "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                  "name": "calendar_event",
+                  "strict": true,
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "guest_count", "public", "location"],
+                    "properties": {
+                      "name": { "type": "string" },
+                      "guest_count": { "type": "integer" },
+                      "public": { "type": "boolean" },
+                      "location": { "$ref": "#/$defs/place" }
+                    },
+                    "$defs": {
+                      "place": {
+                        "type": "object",
+                        "required": ["city"],
+                        "properties": { "city": { "type": "string" } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """;
+
+        var content = await AssistantContentAsync(factory, body);
+
+        Assert.Equal("name", content.GetProperty("name").GetString());
+        Assert.Equal(0, content.GetProperty("guest_count").GetInt32());
+        Assert.False(content.GetProperty("public").GetBoolean());
+        Assert.Equal("city", content.GetProperty("location").GetProperty("city").GetString());
+        Assert.Equal(4, content.EnumerateObject().Count()); // no extra properties
+    }
+
+    [Fact(DisplayName = "Nested objects and arrays in the schema are filled")]
+    public async Task Fake_mode_fills_nested_objects_and_arrays()
+    {
+        using var factory = Factory("fake");
+        var body = JsonSerializer.Serialize(new
+        {
+            model = "gpt-4o-mini",
+            messages = new[] { new { role = "user", content = "plan a day" } },
+            response_format = new
+            {
+                type = "json_schema",
+                json_schema = new
+                {
+                    name = "day_plan",
+                    strict = true,
+                    schema = new
+                    {
+                        type = "object",
+                        required = new[] { "events" },
+                        properties = new
+                        {
+                            events = new
+                            {
+                                type = "array",
+                                items = new
+                                {
+                                    type = "object",
+                                    required = new[] { "title", "duration_minutes" },
+                                    properties = new
+                                    {
+                                        title = new { type = "string" },
+                                        duration_minutes = new { type = "integer" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        });
+
+        var content = await AssistantContentAsync(factory, body);
+
+        var events = content.GetProperty("events");
+        Assert.Equal(JsonValueKind.Array, events.ValueKind);
+        var item = events.EnumerateArray().Single();
+        Assert.Equal("title", item.GetProperty("title").GetString());
+        Assert.Equal(0, item.GetProperty("duration_minutes").GetInt32());
+    }
+
+    [Fact(DisplayName = "An enum property gets a value from the enum")]
+    public async Task Fake_mode_picks_an_enum_value()
+    {
+        using var factory = Factory("fake");
+        var body = JsonSerializer.Serialize(new
+        {
+            model = "gpt-4o-mini",
+            messages = new[] { new { role = "user", content = "pick a color" } },
+            response_format = new
+            {
+                type = "json_schema",
+                json_schema = new
+                {
+                    name = "color_pick",
+                    strict = true,
+                    schema = new
+                    {
+                        type = "object",
+                        required = new[] { "color" },
+                        properties = new
+                        {
+                            color = new { type = "string", @enum = new[] { "red", "green", "blue" } },
+                        },
+                    },
+                },
+            },
+        });
+
+        var content = await AssistantContentAsync(factory, body);
+
+        Assert.Equal("red", content.GetProperty("color").GetString());
+    }
+
+    [Fact(DisplayName = "A json_object request returns a JSON object")]
+    public async Task Fake_mode_returns_an_object_for_json_object_requests()
+    {
+        using var factory = Factory("fake");
+        var body = JsonSerializer.Serialize(new
+        {
+            model = "gpt-4o-mini",
+            messages = new[] { new { role = "user", content = "hello" } },
+            response_format = new { type = "json_object" },
+        });
+
+        var content = await AssistantContentAsync(factory, body);
+
+        Assert.Equal(JsonValueKind.Object, content.ValueKind);
     }
 
     [Fact]
