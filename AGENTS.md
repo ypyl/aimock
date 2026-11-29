@@ -12,8 +12,12 @@ alone.
 
 ## What this is
 
-<One paragraph. What the product does, who it is for, and what it explicitly is
-not.>
+aimock mimics the OpenAI chat-completions API so tests of OpenAI-compatible
+clients run without a live model. A developer points the client at aimock and
+picks a mode: `fake` builds a deterministic answer in memory, `record` captures
+one real upstream exchange, `replay` answers from those captures with no
+network. It is for test runs and CI. It is not a proxy, not a gateway, and no
+model runs behind it: its fake answers carry no meaning.
 
 ## Skills
 
@@ -650,42 +654,26 @@ Fill this in the first change, then keep it true. These are the only commands
 and names the agent may assume: a value that is missing is a question for the
 human, not a guess.
 
-- Product slug:
-- Stack:
-- Toolchain:
-- Trunk branch:
-- Template:
-- Template revision:
-- Template copied:
-- Lint:
-- Build:
-- Test:
-- Run:
-- Secrets:
-- Environments:
+- Product slug: aimock
+- Stack: ASP.NET Core minimal APIs on .NET 10, C#
+- Toolchain: .NET SDK 10.0.404; solution `Aimock.slnx`; git hooks installed per
+  clone with `git config core.hooksPath .githooks`
+- Trunk branch: main
+- Template: copied from the AI-first template; source path or URL unknown
+- Template revision: unknown, not recorded
+- Template copied: unknown, not recorded
+- Lint: dotnet format --verify-no-changes
+- Build: dotnet build
+- Test: dotnet test
+- Run: dotnet run --project src/Aimock
+- Secrets: none in the repository. The upstream API key for record-mode testing
+  is passed at runtime through an environment variable or the command line and
+  never committed; appsettings.json keeps UpstreamApiKey empty, and the test key
+  in use is throwaway.
+- Environments: local only. No remote and no CI yet; GitHub Actions for CI/CD
+  is planned later, which will add the CI and Deploy blocks.
 - OpenSpec CLI: 2.1.0 (the only external tool; check `openspec --version`)
 - Versions: git tags `<product>-v<semver>`, cut at release. No version file.
-
-What each empty line holds:
-
-- **Product slug**: the name in the release tag and the changelog.
-- **Toolchain**: runtime and version, package manager, lockfile policy, and what
-  the local commands need to exist first.
-- **Trunk branch**: the branch every change merges into.
-- **Run**: the local command, so a new session can start the product.
-- **Secrets**: where a secret lives locally and in CI, and what `.env.example`
-  lists.
-- **Environments**: each one, how it is reached, and what data lives there.
-- **Template**, **Template revision**, **Template copied**: where this copy came
-  from, the commit it was taken at, and the date. `scripts/template-diff.sh`
-  compares the process files with that commit, and `--head` compares with the
-  tip. A template repository leaves all three empty.
-
-Lint, Build, Test, and Run hold one bare shell command on one line: no backticks,
-no second line, and no sentence after it. `scripts/verify.sh` runs the first three
-through `bash -c`, so a markdown backtick pair becomes a command substitution and
-a wrapped line is dropped after the first. Notes belong in Toolchain, which may
-wrap.
 
 ## Pipeline
 
