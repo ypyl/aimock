@@ -11,6 +11,7 @@ the old one Superseded.
 |---|---|---|
 | 0001 | A single minimal-API service with hash-keyed file recordings | Accepted |
 | 0002 | An embeddable library plus a thin host, packaged as Aimock | Accepted |
+| 0003 | Publish the Aimock package to nuget.org with trusted publishing | Accepted |
 
 ## Adding a decision
 
