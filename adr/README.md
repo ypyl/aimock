@@ -9,7 +9,8 @@ the old one Superseded.
 
 | ADR | Title | Status |
 |---|---|---|
-| | | |
+| 0001 | A single minimal-API service with hash-keyed file recordings | Accepted |
+| 0002 | An embeddable library plus a thin host, packaged as Aimock | Accepted |
 
 ## Adding a decision
 
