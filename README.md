@@ -58,9 +58,21 @@ binding, for tests that configure in code:
 builder.Services.AddAimock(o => o.Mode = "fake");
 ```
 
-The package is produced by `dotnet pack src/Aimock` and attached as a CI
-artifact on every run. It is not published to any feed yet; publishing is a
-separate decision.
+The package is published to nuget.org as `Aimock`:
+
+```bash
+dotnet add package Aimock
+```
+
+Versions are released from tags (`aimock-v0.1.0`), never from a file.
+Publishing runs in `.github/workflows/publish.yml` with trusted publishing:
+GitHub Actions mints an OIDC token, nuget.org exchanges it for a one-hour
+key, and no feed credential is stored anywhere. A published version cannot be
+deleted, so the release procedure in `AGENTS.md` cuts the tag only from a
+green trunk tip; see `adr/0003-publish-to-nuget.md`.
+
+Every CI run also attaches the package as an artifact, so an unreleased build
+can be inspected without publishing.
 
 ## Configuration
 
@@ -132,6 +144,7 @@ dotnet test     # 31 tests: fake determinism, streaming, structured output,
                 # replay miss, record/replay roundtrip, auth and header
                 # forwarding, models list
 dotnet pack src/Aimock -c Release -p:Version=<semver>   # the Aimock package
+bash scripts/smoke.sh <semver>                          # install it and serve
 ```
 
 Layout: `src/Aimock` (the library that packs as `Aimock`),

@@ -5,6 +5,11 @@ are in `AGENTS.md` under **Versions and changelog**.
 
 ## Unreleased
 
+- aimock is published to nuget.org as `Aimock`. A release is a tag
+  (`aimock-v<semver>`); the publish workflow verifies, packs at the tag's
+  version, and pushes using trusted publishing, so no feed credential is
+  stored. The package carries the MIT license and this README, and
+  `scripts/smoke.sh` proves a published version installs and serves.
 - aimock embeds in a host app. `src/Aimock` is now the `Aimock` NuGet
   library: `AddAimock` registers the services and `MapAimock` mounts
   chat-completions, responses, models, and healthz inside any ASP.NET Core
