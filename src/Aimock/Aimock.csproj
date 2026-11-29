@@ -7,13 +7,22 @@
     <RootNamespace>Aimock</RootNamespace>
     <PackageId>Aimock</PackageId>
     <Authors>Yauhen Pyl</Authors>
+    <Copyright>Copyright (c) 2026 Yauhen Pyl</Copyright>
     <Description>OpenAI-shaped mock endpoints for ASP.NET Core tests: fake answers, record real traffic once, replay it forever. Mount in-process with AddAimock/MapAimock, or run the host.</Description>
     <PackageTags>openai;mock;testing;aspnetcore;llm</PackageTags>
     <RepositoryUrl>https://github.com/ypyl/aimock</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
   </ItemGroup>
 
 </Project>

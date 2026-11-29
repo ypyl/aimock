@@ -1,0 +1,87 @@
+name: publish
+
+# Publishes the Aimock package to nuget.org. A version is spent the moment it
+# is pushed and can never be deleted, only unlisted, so this workflow is the
+# only path that publishes and it runs on a tag the release procedure cuts.
+#
+#   git tag aimock-v0.1.0 && git push origin aimock-v0.1.0
+#
+# The trusted-publishing policy on nuget.org names this repository, this file
+# name, and the `nuget` environment. Renaming this file or dropping the
+# environment stops publishing until the policy is updated, on purpose:
+# adr/0003-publish-to-nuget.md.
+
+on:
+  push:
+    tags: ['aimock-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish, without the tag prefix, e.g. 0.1.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      id-token: write # GitHub OIDC token, exchanged with nuget.org
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Resolve the version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            version="${{ inputs.version }}"
+          else
+            version="${GITHUB_REF_NAME#aimock-v}"
+          fi
+          case "$version" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::Expected a semver version like 0.1.0, got '$version'"; exit 1 ;;
+          esac
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "Publishing Aimock $version from ${GITHUB_SHA}"
+
+      - name: Verify before publishing
+        run: bash scripts/verify.sh
+
+      - name: NuGet login (OIDC to a one-hour key)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: y_pyl
+
+      - name: Pack
+        run: >
+          dotnet pack src/Aimock -c Release
+          -p:Version=${{ steps.version.outputs.value }}
+          -p:ContinuousIntegrationBuild=true
+          --output .tmp/pkg
+
+      - name: Push
+        run: >
+          dotnet nuget push .tmp/pkg/*.nupkg
+          --api-key ${{ steps.login.outputs.NUGET_API_KEY }}
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate
+
+      - name: Record the package hash
+        run: |
+          sha256sum .tmp/pkg/*.nupkg
+          echo "### Published Aimock ${{ steps.version.outputs.value }}" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum .tmp/pkg/*.nupkg >> "$GITHUB_STEP_SUMMARY"

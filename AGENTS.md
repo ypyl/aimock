@@ -720,10 +720,10 @@ Rollback puts the previous version back, and says how long that stays possible.
 
 A block is all four lines or none. `none` is a value; an empty line is a bug.
 
-- Release:
-- Deploy:
-- Smoke:
-- Rollback:
+- Release: git tag aimock-v<semver> && git push origin aimock-v<semver>
+- Deploy: gh run watch --exit-status $(gh run list --workflow publish.yml --branch main --limit 1 --json databaseId --jq '.[0].databaseId')
+- Smoke: bash scripts/smoke.sh <semver>
+- Rollback: dotnet nuget delete Aimock <semver> --api-key <nuget-key> --source https://api.nuget.org/v3/index.json --non-interactive
 
 ## Files
 
