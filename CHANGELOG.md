@@ -5,6 +5,10 @@ are in `AGENTS.md` under **Versions and changelog**.
 
 ## Unreleased
 
+Nothing yet.
+
+## aimock-v0.1.0
+
 - aimock is published to nuget.org as `Aimock`. A release is a tag
   (`aimock-v<semver>`); the publish workflow verifies, packs at the tag's
   version, and pushes using trusted publishing, so no feed credential is
