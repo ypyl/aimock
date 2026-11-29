@@ -14,7 +14,7 @@ One setting picks the behavior (`Aimock:Mode` in `appsettings.json`, or
 
 | Mode | What a POST to `/v1/chat/completions` does |
 |------|---------------------------------------------|
-| `fake` | Builds a deterministic OpenAI-shaped response in memory. The assistant repeats the last user message; the response id is derived from the request hash, so tests can assert on both. A `response_format` request gets JSON instead: `json_schema` produces an instance that conforms to the request's schema (required properties filled with fixed values of the declared types), `json_object` produces `{}`. |
+| `fake` | Builds a deterministic OpenAI-shaped response in memory. The assistant repeats the last user message; the response id is derived from the request, so tests can assert on it. A `response_format` request gets JSON instead: `json_schema` produces an instance that conforms to the request's schema (required properties filled with fixed values of the declared types), `json_object` produces `{}`. A `stream: true` request gets OpenAI chunk events, one per word, ending in `[DONE]`; `stream_options.include_usage` adds the usage event. No timing simulation: events arrive as fast as the server writes them. |
 | `record` | Forwards the raw request body to a real upstream (`Aimock:UpstreamBaseUrl`), returns the real response, and saves request + response as one JSON file under `Aimock:RecordingsPath`, keyed by the request hash. |
 | `replay` | Looks the request hash up in the recordings and returns the stored response verbatim, with the recorded status and content type. No network. A miss is a loud 404 (`aimock_replay_miss`) naming the hash. |
 
@@ -23,8 +23,10 @@ the point: tests pin their conversations.
 
 ## Endpoints
 
-- `POST /v1/chat/completions` — the main event, non-streaming (`stream: true`
-  returns a clear 400 rather than a fake stream).
+- `POST /v1/chat/completions` — the main event. Streaming and
+  non-streaming both work in fake mode; record proxies a stream like any
+  other request (the body is saved raw, without pacing) and replay returns
+  a recorded stream verbatim.
 - `GET /v1/models` — lists the fake model (`Aimock:FakeModel`).
 - `GET /healthz` — reports the running mode.
 
@@ -84,8 +86,9 @@ traffic can hold private content.
 ## Development
 
 ```bash
-dotnet test     # 8 tests: fake determinism, replay miss, record/replay roundtrip,
-                # auth and header forwarding, streaming rejection, models list
+dotnet test     # 15 tests: fake determinism, streaming, structured output,
+                # replay miss, record/replay roundtrip, auth and header
+                # forwarding, models list
 ```
 
 Layout: `src/Aimock` (the tool), `tests/Aimock.Tests` (xUnit over
