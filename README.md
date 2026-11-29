@@ -14,7 +14,7 @@ One setting picks the behavior (`Aimock:Mode` in `appsettings.json`, or
 
 | Mode | What a POST to `/v1/chat/completions` does |
 |------|---------------------------------------------|
-| `fake` | Builds a deterministic OpenAI-shaped response in memory. The assistant repeats the last user message; the response id is derived from the request hash, so tests can assert on both. |
+| `fake` | Builds a deterministic OpenAI-shaped response in memory. The assistant repeats the last user message; the response id is derived from the request hash, so tests can assert on both. A `response_format` request gets JSON instead: `json_schema` produces an instance that conforms to the request's schema (required properties filled with fixed values of the declared types), `json_object` produces `{}`. |
 | `record` | Forwards the raw request body to a real upstream (`Aimock:UpstreamBaseUrl`), returns the real response, and saves request + response as one JSON file under `Aimock:RecordingsPath`, keyed by the request hash. |
 | `replay` | Looks the request hash up in the recordings and returns the stored response verbatim, with the recorded status and content type. No network. A miss is a loud 404 (`aimock_replay_miss`) naming the hash. |
 
