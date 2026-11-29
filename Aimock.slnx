@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Aimock/Aimock.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Aimock.Tests/Aimock.Tests.csproj" />
+  </Folder>
+</Solution>
