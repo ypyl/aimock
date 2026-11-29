@@ -72,7 +72,8 @@ deleted, so the release procedure in `AGENTS.md` cuts the tag only from a
 green trunk tip; see `adr/0003-publish-to-nuget.md`.
 
 Every CI run also attaches the package as an artifact, so an unreleased build
-can be inspected without publishing.
+can be inspected without publishing. Cutting a release, proving it, and what
+to do when it goes wrong are in [`docs/release.md`](docs/release.md).
 
 ## Configuration
 
