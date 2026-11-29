@@ -73,6 +73,118 @@ public static class FakeResponses
         }, Json);
     }
 
+    /// <summary>Builds a deterministic OpenAI Responses-shaped completion. No network involved.</summary>
+    public static string ResponsesCompletion(string requestBody, string fakeModel)
+    {
+        using var doc = JsonDocument.Parse(requestBody);
+
+        var model = Model(doc, fakeModel);
+        var id = "resp-" + IdPart(doc);
+        var createdAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var text = ResponsesText(doc) ?? FakeContent(LastUserInput(doc));
+
+        return JsonSerializer.Serialize(new
+        {
+            id,
+            @object = "response",
+            created_at = createdAt,
+            status = "completed",
+            model,
+            output = new object[]
+            {
+                new
+                {
+                    type = "message",
+                    id = "msg-" + IdPart(doc),
+                    role = "assistant",
+                    status = "completed",
+                    content = new object[]
+                    {
+                        new { type = "output_text", text, annotations = Array.Empty<object>() },
+                    },
+                },
+            },
+            usage = new { input_tokens = 0, output_tokens = 0, total_tokens = 0 },
+        }, Json);
+    }
+
+    /// <summary>Text-format JSON for a responses request, or null when the
+    /// request wants plain text.</summary>
+    internal static string? ResponsesText(JsonDocument doc)
+    {
+        if (!doc.RootElement.TryGetProperty("text", out var text)
+            || text.ValueKind != JsonValueKind.Object
+            || !text.TryGetProperty("format", out var format)
+            || format.ValueKind != JsonValueKind.Object
+            || !format.TryGetProperty("type", out var typeValue)
+            || typeValue.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        switch (typeValue.GetString())
+        {
+            case "json_object":
+                return "{}";
+
+            case "json_schema":
+                return format.TryGetProperty("schema", out var schema)
+                    && schema.ValueKind == JsonValueKind.Object
+                        ? SchemaInstances.Build(schema)
+                        : "{}";
+
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>The last user input of a responses request: a plain string
+    /// input, or the last input_text part of the last user message.</summary>
+    internal static string? LastUserInput(JsonDocument doc)
+    {
+        if (!doc.RootElement.TryGetProperty("input", out var input))
+        {
+            return null;
+        }
+
+        if (input.ValueKind == JsonValueKind.String)
+        {
+            return input.GetString();
+        }
+
+        if (input.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        string? last = null;
+        foreach (var message in input.EnumerateArray())
+        {
+            if (message.ValueKind != JsonValueKind.Object
+                || !message.TryGetProperty("role", out var role)
+                || role.GetString() != "user"
+                || !message.TryGetProperty("content", out var content)
+                || content.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var part in content.EnumerateArray())
+            {
+                if (part.ValueKind == JsonValueKind.Object
+                    && part.TryGetProperty("type", out var type)
+                    && type.GetString() == "input_text"
+                    && part.TryGetProperty("text", out var text)
+                    && text.ValueKind == JsonValueKind.String)
+                {
+                    last = text.GetString();
+                }
+            }
+        }
+
+        return last;
+    }
+
     /// <summary>OpenAI chunk events for a streaming request, each prefixed with
     /// "data: " and without the trailing blank line. The id and the reassembled
     /// content match the non-streaming answer for the same request.</summary>
