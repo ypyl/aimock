@@ -240,20 +240,132 @@ public sealed class ChatCompletionsTests : IDisposable
         Assert.Equal(JsonValueKind.Object, content.ValueKind);
     }
 
-    [Fact]
-    public async Task Streaming_requests_are_rejected()
+    private static async Task<(HttpStatusCode Status, string Body, string? ContentType)> PostChatMimeAsync(
+        WebApplicationFactory<Program> factory, string body)
+    {
+        var response = await factory.CreateClient().PostAsync(
+            "/v1/chat/completions",
+            new StringContent(body, Encoding.UTF8, "application/json"));
+        return (response.StatusCode, await response.Content.ReadAsStringAsync(),
+            response.Content.Headers.ContentType?.MediaType);
+    }
+
+    /// <summary>Parses an SSE body into its data payloads, without the sentinel.</summary>
+    private static List<JsonElement> ParseEvents(string body)
+    {
+        var events = body.Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("data: [DONE]", events[^1]);
+        return events[..^1]
+            .Select(e => JsonDocument.Parse(e["data: ".Length..]).RootElement)
+            .ToList();
+    }
+
+    private static string Reassemble(List<JsonElement> chunks)
+    {
+        var builder = new StringBuilder();
+        foreach (var chunk in chunks)
+        {
+            var delta = chunk.GetProperty("choices")[0].GetProperty("delta");
+            if (delta.TryGetProperty("content", out var piece))
+            {
+                builder.Append(piece.GetString());
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string StreamingBody(bool includeUsage = false) => JsonSerializer.Serialize(new
+    {
+        model = "gpt-4o-mini",
+        messages = new[] { new { role = "user", content = "hello from the stream test" } },
+        stream = true,
+        stream_options = includeUsage ? new { include_usage = true } : null,
+    });
+
+    [Fact(DisplayName = "A stream request returns chunk events ending in the DONE sentinel")]
+    public async Task Fake_mode_streams_chunk_events()
     {
         using var factory = Factory("fake");
-        var streaming = JsonSerializer.Serialize(new
+
+        var (status, body, contentType) = await PostChatMimeAsync(factory, StreamingBody());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("text/event-stream", contentType);
+        var chunks = ParseEvents(body);
+        Assert.All(chunks, c =>
+            Assert.Equal("chat.completion.chunk", c.GetProperty("object").GetString()));
+        Assert.Equal("assistant", chunks[0].GetProperty("choices")[0].GetProperty("delta")
+            .GetProperty("role").GetString());
+        Assert.Equal("stop", chunks[^1].GetProperty("choices")[0].GetProperty("finish_reason").GetString());
+
+        // The reassembled content equals the non-streaming answer for the same conversation.
+        var nonStreaming = JsonSerializer.Serialize(new
         {
             model = "gpt-4o-mini",
-            messages = new[] { new { role = "user", content = "hi" } },
-            stream = true,
+            messages = new[] { new { role = "user", content = "hello from the stream test" } },
         });
+        var (_, plainBody, _) = await PostChatMimeAsync(factory, nonStreaming);
+        var plainContent = JsonDocument.Parse(plainBody).RootElement
+            .GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+        Assert.Equal(plainContent, Reassemble(chunks));
+    }
 
-        var (status, _) = await PostChatAsync(factory, streaming);
+    [Fact(DisplayName = "The streaming id matches the non-streaming id")]
+    public async Task The_streaming_id_matches_the_plain_id()
+    {
+        using var factory = Factory("fake");
 
-        Assert.Equal(HttpStatusCode.BadRequest, status);
+        var (_, streamBody, _) = await PostChatMimeAsync(factory, StreamingBody());
+        var streamId = ParseEvents(streamBody)[0].GetProperty("id").GetString();
+
+        var nonStreaming = JsonSerializer.Serialize(new
+        {
+            model = "gpt-4o-mini",
+            messages = new[] { new { role = "user", content = "hello from the stream test" } },
+        });
+        var (_, plainBody, _) = await PostChatMimeAsync(factory, nonStreaming);
+        var plainId = JsonDocument.Parse(plainBody).RootElement.GetProperty("id").GetString();
+
+        Assert.Equal(plainId, streamId);
+    }
+
+    [Fact(DisplayName = "include_usage adds a usage event before the sentinel")]
+    public async Task Include_usage_adds_a_usage_event()
+    {
+        using var factory = Factory("fake");
+
+        var (_, body, _) = await PostChatMimeAsync(factory, StreamingBody(includeUsage: true));
+
+        var chunks = ParseEvents(body);
+        var finish = chunks[^2];
+        Assert.Equal("stop", finish.GetProperty("choices")[0].GetProperty("finish_reason").GetString());
+
+        var usage = chunks[^1];
+        Assert.Equal(0, usage.GetProperty("choices").GetArrayLength());
+        Assert.Equal(0, usage.GetProperty("usage").GetProperty("total_tokens").GetInt32());
+    }
+
+    [Fact(DisplayName = "A recorded stream replays verbatim")]
+    public async Task A_recorded_stream_replays_verbatim()
+    {
+        const string canned = "data: {\"x\":1}\n\ndata: [DONE]\n\n";
+        var streaming = StreamingBody();
+        using var upstream = new FakeUpstreamHandler(canned, "text/event-stream");
+
+        using (var recorder = Factory("record", upstream))
+        {
+            var (status, body, contentType) = await PostChatMimeAsync(recorder, streaming);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Equal(canned, body);
+            Assert.Equal("text/event-stream", contentType);
+        }
+
+        using var replayer = Factory("replay");
+        var (replayStatus, replayBody, replayContentType) = await PostChatMimeAsync(replayer, streaming);
+        Assert.Equal(HttpStatusCode.OK, replayStatus);
+        Assert.Equal(canned, replayBody);
+        Assert.Equal("text/event-stream", replayContentType);
     }
 
     [Fact]

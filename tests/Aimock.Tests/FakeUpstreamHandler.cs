@@ -4,7 +4,8 @@ using System.Text;
 namespace Aimock.Tests;
 
 /// <summary>Stands in for the real OpenAI endpoint, so record mode is tested without network.</summary>
-public sealed class FakeUpstreamHandler(string cannedResponseBody) : DelegatingHandler
+public sealed class FakeUpstreamHandler(string cannedResponseBody, string contentType = "application/json")
+    : DelegatingHandler
 {
     public HttpRequestMessage? LastRequest { get; private set; }
 
@@ -14,7 +15,7 @@ public sealed class FakeUpstreamHandler(string cannedResponseBody) : DelegatingH
         LastRequest = request;
         var response = new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new StringContent(cannedResponseBody, Encoding.UTF8, "application/json"),
+            Content = new StringContent(cannedResponseBody, Encoding.UTF8, contentType),
         };
         return Task.FromResult(response);
     }

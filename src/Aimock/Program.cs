@@ -44,26 +44,32 @@ app.MapPost("/v1/chat/completions", async (HttpRequest request) =>
     try
     {
         doc = JsonDocument.Parse(body);
-        if (doc.RootElement.TryGetProperty("stream", out var stream)
-            && stream.ValueKind == JsonValueKind.True)
-        {
-            return Results.BadRequest(new
-            {
-                error = new { message = "Streaming is not supported by aimock. Send stream=false." },
-            });
-        }
     }
     catch (JsonException)
     {
         return Results.BadRequest(new { error = new { message = "Request body is not valid JSON." } });
     }
 
+    var wantsStream = doc.RootElement.ValueKind == JsonValueKind.Object
+        && doc.RootElement.TryGetProperty("stream", out var stream)
+        && stream.ValueKind == JsonValueKind.True;
+
     var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
 
     return options.Mode.ToLowerInvariant() switch
     {
-        "fake" => Results.Text(
-            FakeResponses.ChatCompletion(body, options.FakeModel), "application/json"),
+        "fake" => wantsStream
+            ? Results.Stream(
+                async output =>
+                {
+                    foreach (var chunkEvent in FakeResponses.StreamEvents(body, options.FakeModel))
+                    {
+                        await output.WriteAsync(Encoding.UTF8.GetBytes(chunkEvent + "\n\n"));
+                        await output.FlushAsync();
+                    }
+                }, "text/event-stream")
+            : Results.Text(
+                FakeResponses.ChatCompletion(body, options.FakeModel), "application/json"),
 
         "replay" => store.Find(hash) is { } recording
             ? Results.Text(recording.Response, recording.ContentType ?? "application/json", statusCode: recording.Status)
