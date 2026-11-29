@@ -36,6 +36,32 @@ the point: tests pin their conversations.
 - `GET /v1/models` — lists the fake model (`Aimock:FakeModel`).
 - `GET /healthz` — reports the running mode.
 
+## Embedding
+
+The same endpoints ship as the `Aimock` NuGet library, so an ASP.NET Core
+test host can serve them in-process: no second process, no port. The public
+surface is two extension methods and the options.
+
+```csharp
+using Aimock;
+
+builder.Services.AddAimock();          // binds the "Aimock" config section
+// ... build the app ...
+app.MapAimock();                       // /v1/chat/completions, /v1/responses,
+                                      // /v1/models, /healthz
+```
+
+`AddAimock` takes an optional delegate that runs after configuration
+binding, for tests that configure in code:
+
+```csharp
+builder.Services.AddAimock(o => o.Mode = "fake");
+```
+
+The package is produced by `dotnet pack src/Aimock` and attached as a CI
+artifact on every run. It is not published to any feed yet; publishing is a
+separate decision.
+
 ## Configuration
 
 `appsettings.json`, environment variables (`Aimock__...`), or command line
@@ -74,7 +100,7 @@ so the same request always gets the same fault and tests stay deterministic.
 Fake, for a test run:
 
 ```bash
-dotnet run --project src/Aimock -- --urls http://localhost:5099
+dotnet run --project src/Aimock.Host -- --urls http://localhost:5099
 curl http://localhost:5099/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}'
@@ -86,11 +112,11 @@ Record once against a real provider (OpenCode Go example), then replay:
 Aimock__Mode=record \
 Aimock__UpstreamBaseUrl=https://opencode.ai/zen/go/v1 \
 Aimock__UpstreamApiKey=oc_sk_... \
-dotnet run --project src/Aimock -- --urls http://localhost:5099 \
+dotnet run --project src/Aimock.Host -- --urls http://localhost:5099 \
   --Aimock:UpstreamHeaders:x-opencode-session=aimock-tests
 # ...exercise the client, then stop the tool...
 
-Aimock__Mode=replay dotnet run --project src/Aimock -- --urls http://localhost:5099
+Aimock__Mode=replay dotnet run --project src/Aimock.Host -- --urls http://localhost:5099
 # same requests, same responses, zero network
 ```
 
@@ -101,11 +127,14 @@ traffic can hold private content.
 ## Development
 
 ```bash
-dotnet test     # 29 tests: fake determinism, streaming, structured output,
-                # tool calls, fault injection, responses API, replay miss,
-                # record/replay roundtrip, auth and header forwarding,
-                # models list
+dotnet test     # 31 tests: fake determinism, streaming, structured output,
+                # tool calls, fault injection, responses API, embedding,
+                # replay miss, record/replay roundtrip, auth and header
+                # forwarding, models list
+dotnet pack src/Aimock -c Release -p:Version=<semver>   # the Aimock package
 ```
 
-Layout: `src/Aimock` (the tool), `tests/Aimock.Tests` (xUnit over
-`WebApplicationFactory`), `adr/` (decisions), `openspec/` (behavior specs).
+Layout: `src/Aimock` (the library that packs as `Aimock`),
+`src/Aimock.Host` (the thin executable), `tests/Aimock.Tests` (xUnit over
+`WebApplicationFactory` and an embedded host), `adr/` (decisions),
+`openspec/` (behavior specs).

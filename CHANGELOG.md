@@ -5,6 +5,15 @@ are in `AGENTS.md` under **Versions and changelog**.
 
 ## Unreleased
 
+- aimock embeds in a host app. `src/Aimock` is now the `Aimock` NuGet
+  library: `AddAimock` registers the services and `MapAimock` mounts
+  chat-completions, responses, models, and healthz inside any ASP.NET Core
+  host, so a test project serves the mock in-process with no second process
+  and no port. `src/Aimock.Host` is the thin executable that keeps the
+  standalone service unchanged; the local run command moved to
+  `dotnet run --project src/Aimock.Host`. CI packs the library and attaches
+  the package as an artifact on every run; publishing to a feed is not part
+  of this change.
 - The Responses API endpoint answers in all three modes. `POST
   /v1/responses` returns a completed Responses-shaped answer in fake mode
   (output text echoes the last user input; `text.format` `json_schema` gets

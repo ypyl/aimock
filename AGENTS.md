@@ -665,7 +665,7 @@ human, not a guess.
 - Lint: dotnet format --verify-no-changes
 - Build: dotnet build
 - Test: dotnet test
-- Run: dotnet run --project src/Aimock
+- Run: dotnet run --project src/Aimock.Host
 - Secrets: none in the repository. The upstream API key for record-mode testing
   is passed at runtime through an environment variable or the command line and
   never committed; appsettings.json keeps UpstreamApiKey empty, and the test key
