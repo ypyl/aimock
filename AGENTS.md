@@ -669,9 +669,10 @@ human, not a guess.
 - Secrets: none in the repository. The upstream API key for record-mode testing
   is passed at runtime through an environment variable or the command line and
   never committed; appsettings.json keeps UpstreamApiKey empty, and the test key
-  in use is throwaway.
-- Environments: local only. No remote and no CI yet; GitHub Actions for CI/CD
-  is planned later, which will add the CI and Deploy blocks.
+  in use is throwaway. CI needs no secrets.
+- Environments: the repository is public at https://github.com/ypyl/aimock and
+  GitHub Actions runs CI on every push; the service itself runs locally and
+  nothing is deployed.
 - OpenSpec CLI: 2.1.0 (the only external tool; check `openspec --version`)
 - Versions: git tags `<product>-v<semver>`, cut at release. No version file.
 
@@ -699,10 +700,10 @@ workflow started by hand is `gh workflow run <file>`, and that file has to
 declare `workflow_dispatch`, because gh refuses one that does not.
 `scripts/check-change.sh` checks both when the Trigger names a workflow.
 
-- Trigger:
-- Wait:
-- Status:
-- Logs:
+- Trigger: git push -u origin HEAD
+- Wait: gh run watch --exit-status $(gh run list --branch "$(git branch --show-current)" --limit 1 --json databaseId --jq '.[0].databaseId')
+- Status: gh run list --branch "$(git branch --show-current)" --limit 1
+- Logs: gh run view --log-failed $(gh run list --branch "$(git branch --show-current)" --limit 1 --json databaseId --jq '.[0].databaseId')
 
 ### Deploy
 
