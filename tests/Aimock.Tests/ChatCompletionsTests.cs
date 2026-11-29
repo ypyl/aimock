@@ -325,6 +325,7 @@ public sealed class ChatCompletionsTests : IDisposable
         {
             model = "gpt-4o-mini",
             messages = new[] { new { role = "user", content = "hello from the stream test" } },
+            stream = false,
         });
         var (_, plainBody, _) = await PostChatMimeAsync(factory, nonStreaming);
         var plainId = JsonDocument.Parse(plainBody).RootElement.GetProperty("id").GetString();
