@@ -15,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Aimock\Aimock.csproj" />
+    <ProjectReference Include="..\..\src\Aimock.Host\Aimock.Host.csproj" />
   </ItemGroup>
 
 </Project>
