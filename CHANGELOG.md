@@ -5,6 +5,13 @@ are in `AGENTS.md` under **Versions and changelog**.
 
 ## Unreleased
 
+- The Responses API endpoint answers in all three modes. `POST
+  /v1/responses` returns a completed Responses-shaped answer in fake mode
+  (output text echoes the last user input; `text.format` `json_schema` gets
+  a schema-conforming JSON instance and `json_object` gets a JSON object),
+  records upstream exchanges keyed by the request hash in record mode, and
+  replays them verbatim in replay mode. Streaming requests are rejected
+  with a clear 400.
 - Fake mode answers tool requests with a tool call. A request that declares
   `tools` gets one tool call for the first declared tool, with arguments that
   conform to the tool's parameters schema and a deterministic call id; the

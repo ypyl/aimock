@@ -27,6 +27,12 @@ the point: tests pin their conversations.
   non-streaming both work in fake mode; record proxies a stream like any
   other request (the body is saved raw, without pacing) and replay returns
   a recorded stream verbatim.
+- `POST /v1/responses` — the Responses API surface, in all three modes.
+  Fake mode returns a completed response whose output text echoes the last
+  user input; a `text.format` of `json_schema` makes that text a
+  schema-conforming JSON instance and `json_object` makes it a JSON object.
+  Record and replay work exactly like chat, keyed by the request hash.
+  `stream: true` is rejected with a clear 400 until a change needs it.
 - `GET /v1/models` — lists the fake model (`Aimock:FakeModel`).
 - `GET /healthz` — reports the running mode.
 
@@ -95,9 +101,10 @@ traffic can hold private content.
 ## Development
 
 ```bash
-dotnet test     # 23 tests: fake determinism, streaming, structured output,
-                # tool calls, fault injection, replay miss, record/replay
-                # roundtrip, auth and header forwarding, models list
+dotnet test     # 29 tests: fake determinism, streaming, structured output,
+                # tool calls, fault injection, responses API, replay miss,
+                # record/replay roundtrip, auth and header forwarding,
+                # models list
 ```
 
 Layout: `src/Aimock` (the tool), `tests/Aimock.Tests` (xUnit over

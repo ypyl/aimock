@@ -73,23 +73,57 @@ app.MapPost("/v1/chat/completions", async (HttpRequest request, HttpResponse res
                 : Results.Text(
                 FakeResponses.ChatCompletion(body, options.FakeModel), "application/json"),
 
-        "replay" => store.Find(hash) is { } recording
-            ? Results.Text(recording.Response, recording.ContentType ?? "application/json", statusCode: recording.Status)
-            : Results.Json(new
-            {
-                error = new
-                {
-                    message = $"No recording for this request (hash {hash}). "
-                        + "Record it first, or run in fake mode.",
-                    type = "aimock_replay_miss",
-                },
-            }, statusCode: StatusCodes.Status404NotFound),
+        "replay" => ReplayResult(store, hash),
 
-        "record" => await RecordAsync(http, options, store, request, body, hash),
+        "record" => await RecordAsync(http, options, store, request, body, hash, "/chat/completions"),
 
         _ => Results.BadRequest(new { error = new { message = $"Unknown mode '{options.Mode}'." } }),
     };
 });
+
+static IResult ReplayResult(RecordingsStore store, string hash) =>
+    store.Find(hash) is { } recording
+        ? Results.Text(recording.Response, recording.ContentType ?? "application/json", statusCode: recording.Status)
+        : Results.Json(new
+        {
+            error = new
+            {
+                message = $"No recording for this request (hash {hash}). "
+                    + "Record it first, or run in fake mode.",
+                type = "aimock_replay_miss",
+            },
+        }, statusCode: StatusCodes.Status404NotFound);
+
+static async Task<IResult> ResponsesAsync(
+    IHttpClientFactory http, AimockOptions options, RecordingsStore store, HttpRequest request, string body)
+{
+    using var doc = JsonDocument.Parse(body);
+
+    if (doc.RootElement.ValueKind == JsonValueKind.Object
+        && doc.RootElement.TryGetProperty("stream", out var stream)
+        && stream.ValueKind == JsonValueKind.True)
+    {
+        return Results.BadRequest(new
+        {
+            error = new { message = "Streaming is not supported on /v1/responses yet. Send stream=false." },
+        });
+    }
+
+    var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(body)))
+        .ToLowerInvariant();
+
+    return options.Mode.ToLowerInvariant() switch
+    {
+        "fake" => Results.Text(
+            FakeResponses.ResponsesCompletion(body, options.FakeModel), "application/json"),
+
+        "replay" => ReplayResult(store, hash),
+
+        "record" => await RecordAsync(http, options, store, request, body, hash, "/responses"),
+
+        _ => Results.BadRequest(new { error = new { message = $"Unknown mode '{options.Mode}'." } }),
+    };
+}
 
 static IResult? FaultResult(AimockOptions options, string hash, HttpResponse response)
 {
@@ -135,9 +169,9 @@ static IResult? FaultResult(AimockOptions options, string hash, HttpResponse res
 
 static async Task<IResult> RecordAsync(
     IHttpClientFactory http, AimockOptions options, RecordingsStore store,
-    HttpRequest request, string body, string hash)
+    HttpRequest request, string body, string hash, string upstreamPath)
 {
-    var url = options.UpstreamBaseUrl.TrimEnd('/') + "/chat/completions";
+    var url = options.UpstreamBaseUrl.TrimEnd('/') + upstreamPath;
     using var upstream = new HttpRequestMessage(HttpMethod.Post, url)
     {
         Content = new StringContent(body, Encoding.UTF8, "application/json"),
@@ -174,6 +208,26 @@ static async Task<IResult> RecordAsync(
     return Results.Text(responseBody, response.Content.Headers.ContentType?.MediaType ?? "application/json",
         statusCode: (int)response.StatusCode);
 }
+
+app.MapPost("/v1/responses", async (HttpRequest request) =>
+{
+    using var bodyReader = new StreamReader(request.Body, Encoding.UTF8);
+    var body = await bodyReader.ReadToEndAsync();
+
+    if (string.IsNullOrWhiteSpace(body))
+    {
+        return Results.BadRequest(new { error = new { message = "Request body is required." } });
+    }
+
+    try
+    {
+        return await ResponsesAsync(http, options, store, request, body);
+    }
+    catch (JsonException)
+    {
+        return Results.BadRequest(new { error = new { message = "Request body is not valid JSON." } });
+    }
+});
 
 app.Run();
 
