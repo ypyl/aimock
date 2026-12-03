@@ -22,6 +22,13 @@ public sealed class AimockOptions
     /// <summary>Model name advertised in fake responses and on /v1/models.</summary>
     public string FakeModel { get; set; } = "aimock-fake";
 
+    /// <summary>When true, chat completions answer at any path ending in
+    /// <c>chat/completions</c> and responses at any path ending in
+    /// <c>responses</c>, so a client pointed at a gateway prefix or a deployment
+    /// segment reaches aimock unchanged. When false, only
+    /// <c>/v1/chat/completions</c> and <c>/v1/responses</c> are served.</summary>
+    public bool AcceptAnyBasePath { get; set; } = true;
+
     /// <summary>Fraction (0..1) of fake-mode requests answered with a fault
     /// instead of a completion. Zero disables faulting.</summary>
     public double FaultRate { get; set; } = 0;

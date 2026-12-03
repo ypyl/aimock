@@ -28,8 +28,11 @@ public static class AimockExtensions
     }
 
     /// <summary>Maps the chat-completions, responses, models, and health
-    /// endpoints. Throws on an unknown mode, so a misconfigured host fails at
-    /// startup rather than at the first request.</summary>
+    /// endpoints. Chat completions answer at any path ending in
+    /// <c>chat/completions</c> and responses at any path ending in
+    /// <c>responses</c>, unless <see cref="AimockOptions.AcceptAnyBasePath"/> is
+    /// off. Throws on an unknown mode, so a misconfigured host fails at startup
+    /// rather than at the first request.</summary>
     public static IEndpointRouteBuilder MapAimock(this IEndpointRouteBuilder app)
     {
         var options = app.ServiceProvider.GetRequiredService<IOptions<AimockOptions>>().Value;
@@ -47,78 +50,121 @@ public static class AimockExtensions
         app.MapGet("/v1/models", () => Results.Text(
             FakeResponses.ModelList(options.FakeModel), "application/json"));
 
-        app.MapPost("/v1/chat/completions", async (HttpRequest request, HttpResponse response) =>
-        {
-            using var bodyReader = new StreamReader(request.Body, Encoding.UTF8);
-            var body = await bodyReader.ReadToEndAsync();
-
-            if (string.IsNullOrWhiteSpace(body))
-            {
-                return Results.BadRequest(new { error = new { message = "Request body is required." } });
-            }
-
-            JsonDocument? doc = null;
-            try
-            {
-                doc = JsonDocument.Parse(body);
-            }
-            catch (JsonException)
-            {
-                return Results.BadRequest(new { error = new { message = "Request body is not valid JSON." } });
-            }
-
-            var wantsStream = doc.RootElement.ValueKind == JsonValueKind.Object
-                && doc.RootElement.TryGetProperty("stream", out var stream)
-                && stream.ValueKind == JsonValueKind.True;
-
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
-
-            return options.Mode.ToLowerInvariant() switch
-            {
-                "fake" => FaultResult(options, hash, response) is { } fault
-                    ? fault
-                    : wantsStream
-                        ? Results.Stream(
-                            async output =>
-                            {
-                                foreach (var chunkEvent in FakeResponses.StreamEvents(body, options.FakeModel))
-                                {
-                                    await output.WriteAsync(Encoding.UTF8.GetBytes(chunkEvent + "\n\n"));
-                                    await output.FlushAsync();
-                                }
-                            }, "text/event-stream")
-                        : Results.Text(
-                            FakeResponses.ChatCompletion(body, options.FakeModel), "application/json"),
-
-                "replay" => ReplayResult(store, hash),
-
-                "record" => await RecordAsync(http, options, store, request, body, hash, "/chat/completions"),
-
-                _ => Results.BadRequest(new { error = new { message = $"Unknown mode '{options.Mode}'." } }),
-            };
-        });
-
-        app.MapPost("/v1/responses", async (HttpRequest request) =>
-        {
-            using var bodyReader = new StreamReader(request.Body, Encoding.UTF8);
-            var body = await bodyReader.ReadToEndAsync();
-
-            if (string.IsNullOrWhiteSpace(body))
-            {
-                return Results.BadRequest(new { error = new { message = "Request body is required." } });
-            }
-
-            try
-            {
-                return await ResponsesAsync(http, options, store, request, body);
-            }
-            catch (JsonException)
-            {
-                return Results.BadRequest(new { error = new { message = "Request body is not valid JSON." } });
-            }
-        });
+        // One route for both operations: a client's base URL is not always
+        // aimock's, so the path tail picks the handler and the prefix is the
+        // client's business.
+        app.MapPost("/{**path}", (string? path, HttpRequest request, HttpResponse response) =>
+            DispatchAsync(path, request, response, options, store, http));
 
         return app;
+    }
+
+    private static Task<IResult> DispatchAsync(
+        string? path, HttpRequest request, HttpResponse response,
+        AimockOptions options, RecordingsStore store, IHttpClientFactory http)
+    {
+        var tail = "/" + (path ?? string.Empty).TrimEnd('/');
+
+        if (tail.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+            && (options.AcceptAnyBasePath
+                || tail.Equals("/v1/chat/completions", StringComparison.OrdinalIgnoreCase)))
+        {
+            return ChatCompletionsAsync(request, response, options, store, http);
+        }
+
+        if (tail.EndsWith("/responses", StringComparison.OrdinalIgnoreCase)
+            && (options.AcceptAnyBasePath
+                || tail.Equals("/v1/responses", StringComparison.OrdinalIgnoreCase)))
+        {
+            return ResponsesEndpointAsync(request, options, store, http);
+        }
+
+        var served = options.AcceptAnyBasePath
+            ? "any path ending in /chat/completions or /responses"
+            : "/v1/chat/completions and /v1/responses (Aimock:AcceptAnyBasePath is false)";
+
+        return Task.FromResult<IResult>(Results.Json(new
+        {
+            error = new
+            {
+                message = $"aimock does not serve {tail}. It serves POST {served}.",
+                type = "aimock_unknown_path",
+            },
+        }, statusCode: StatusCodes.Status404NotFound));
+    }
+
+    private static async Task<IResult> ChatCompletionsAsync(
+        HttpRequest request, HttpResponse response,
+        AimockOptions options, RecordingsStore store, IHttpClientFactory http)
+    {
+        using var bodyReader = new StreamReader(request.Body, Encoding.UTF8);
+        var body = await bodyReader.ReadToEndAsync();
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return Results.BadRequest(new { error = new { message = "Request body is required." } });
+        }
+
+        JsonDocument? doc = null;
+        try
+        {
+            doc = JsonDocument.Parse(body);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { error = new { message = "Request body is not valid JSON." } });
+        }
+
+        var wantsStream = doc.RootElement.ValueKind == JsonValueKind.Object
+            && doc.RootElement.TryGetProperty("stream", out var stream)
+            && stream.ValueKind == JsonValueKind.True;
+
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+
+        return options.Mode.ToLowerInvariant() switch
+        {
+            "fake" => FaultResult(options, hash, response) is { } fault
+                ? fault
+                : wantsStream
+                    ? Results.Stream(
+                        async output =>
+                        {
+                            foreach (var chunkEvent in FakeResponses.StreamEvents(body, options.FakeModel))
+                            {
+                                await output.WriteAsync(Encoding.UTF8.GetBytes(chunkEvent + "\n\n"));
+                                await output.FlushAsync();
+                            }
+                        }, "text/event-stream")
+                    : Results.Text(
+                        FakeResponses.ChatCompletion(body, options.FakeModel), "application/json"),
+
+            "replay" => ReplayResult(store, hash),
+
+            "record" => await RecordAsync(http, options, store, request, body, hash, "/chat/completions"),
+
+            _ => Results.BadRequest(new { error = new { message = $"Unknown mode '{options.Mode}'." } }),
+        };
+    }
+
+    private static async Task<IResult> ResponsesEndpointAsync(
+        HttpRequest request, AimockOptions options, RecordingsStore store, IHttpClientFactory http)
+    {
+        using var bodyReader = new StreamReader(request.Body, Encoding.UTF8);
+        var body = await bodyReader.ReadToEndAsync();
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return Results.BadRequest(new { error = new { message = "Request body is required." } });
+        }
+
+        try
+        {
+            return await ResponsesAsync(http, options, store, request, body);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest(new { error = new { message = "Request body is not valid JSON." } });
+        }
     }
 
     private static IResult ReplayResult(RecordingsStore store, string hash) =>

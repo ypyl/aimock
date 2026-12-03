@@ -26,13 +26,15 @@ public sealed class ChatCompletionsTests : IDisposable
 
     private WebApplicationFactory<Program> Factory(
         string mode, FakeUpstreamHandler? upstream = null, string? apiKey = "test-key",
-        string? sessionHeader = null, double faultRate = 0, string faultKind = "cycle")
+        string? sessionHeader = null, double faultRate = 0, string faultKind = "cycle",
+        bool acceptAnyBasePath = true)
     {
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("Aimock:Mode", mode);
             b.UseSetting("Aimock:RecordingsPath", _recordings);
             b.UseSetting("Aimock:UpstreamApiKey", apiKey);
+            b.UseSetting("Aimock:AcceptAnyBasePath", acceptAnyBasePath ? "true" : "false");
             b.UseSetting("Aimock:FaultRate", faultRate.ToString(System.Globalization.CultureInfo.InvariantCulture));
             b.UseSetting("Aimock:FaultKind", faultKind);
             if (sessionHeader is not null)
@@ -50,12 +52,78 @@ public sealed class ChatCompletionsTests : IDisposable
     }
 
     private static async Task<(HttpStatusCode Status, string Body)> PostChatAsync(
-        WebApplicationFactory<Program> factory, string body)
+        WebApplicationFactory<Program> factory, string body) =>
+        await PostChatToAsync(factory, "/v1/chat/completions", body);
+
+    private static async Task<(HttpStatusCode Status, string Body)> PostChatToAsync(
+        WebApplicationFactory<Program> factory, string path, string body)
     {
         var response = await factory.CreateClient().PostAsync(
-            "/v1/chat/completions",
+            path,
             new StringContent(body, Encoding.UTF8, "application/json"));
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact(DisplayName = "A chat completion under a gateway prefix is answered")]
+    public async Task A_chat_completion_under_a_gateway_prefix_is_answered()
+    {
+        using var factory = Factory("fake");
+
+        var (plainStatus, plain) = await PostChatAsync(factory, RequestBody);
+        var (prefixedStatus, prefixed) =
+            await PostChatToAsync(factory, "/openai/development/v1/chat/completions", RequestBody);
+
+        Assert.Equal(HttpStatusCode.OK, plainStatus);
+        Assert.Equal(HttpStatusCode.OK, prefixedStatus);
+        var plainRoot = JsonDocument.Parse(plain).RootElement;
+        var prefixedRoot = JsonDocument.Parse(prefixed).RootElement;
+        Assert.Equal(plainRoot.GetProperty("id").GetString(), prefixedRoot.GetProperty("id").GetString());
+        Assert.Equal(
+            plainRoot.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString(),
+            prefixedRoot.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString());
+    }
+
+    [Fact(DisplayName = "A chat completion behind a deployment segment is answered")]
+    public async Task A_chat_completion_behind_a_deployment_segment_is_answered()
+    {
+        using var factory = Factory("fake");
+
+        var (plainStatus, plain) = await PostChatAsync(factory, RequestBody);
+        var (status, body) = await PostChatToAsync(
+            factory,
+            "/openai/deployments/my-deployment/chat/completions?api-version=2024-10-21",
+            RequestBody);
+
+        Assert.Equal(HttpStatusCode.OK, plainStatus);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(
+            JsonDocument.Parse(plain).RootElement.GetProperty("id").GetString(),
+            JsonDocument.Parse(body).RootElement.GetProperty("id").GetString());
+    }
+
+    [Fact(DisplayName = "A chat request whose path is not a chat completion is not answered")]
+    public async Task A_chat_request_whose_path_is_not_a_chat_completion_is_not_answered()
+    {
+        using var factory = Factory("fake");
+
+        var (status, body) = await PostChatToAsync(factory, "/openai/v1/completions", RequestBody);
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        Assert.Contains("chat/completions", body);
+        Assert.Contains("/responses", body);
+    }
+
+    [Fact(DisplayName = "The open match can be turned off")]
+    public async Task The_open_match_can_be_turned_off()
+    {
+        using var factory = Factory("fake", acceptAnyBasePath: false);
+
+        var (prefixedStatus, _) =
+            await PostChatToAsync(factory, "/openai/v1/chat/completions", RequestBody);
+        var (exactStatus, _) = await PostChatAsync(factory, RequestBody);
+
+        Assert.Equal(HttpStatusCode.NotFound, prefixedStatus);
+        Assert.Equal(HttpStatusCode.OK, exactStatus);
     }
 
     [Fact(DisplayName = "A request without response_format repeats the last user message")]
