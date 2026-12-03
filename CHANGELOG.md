@@ -5,6 +5,10 @@ are in `AGENTS.md` under **Versions and changelog**.
 
 ## Unreleased
 
+Nothing yet.
+
+## aimock-v0.2.0
+
 - aimock answers at the path the client builds. Chat completions are served at
   any path ending in `chat/completions` and responses at any path ending in
   `responses`, so a client pointed at Azure OpenAI's
