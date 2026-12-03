@@ -23,11 +23,20 @@ the point: tests pin their conversations.
 
 ## Endpoints
 
-- `POST /v1/chat/completions` — the main event. Streaming and
+The path a client builds is not aimock's business. Chat completions answer at
+**any** path whose last two segments are `chat/completions`, and responses at
+**any** path whose last segment is `responses`, so `/openai/v1/...`,
+`/openai/development/v1/...`, and
+`/openai/deployments/my-deployment/...?api-version=...` all reach the same
+handler with the same answer. A path that ends in neither is a 404 naming the
+two tails aimock serves. Set `Aimock:AcceptAnyBasePath` to `false` to serve
+`/v1/chat/completions` and `/v1/responses` and nothing else.
+
+- `POST …/chat/completions` — the main event. Streaming and
   non-streaming both work in fake mode; record proxies a stream like any
   other request (the body is saved raw, without pacing) and replay returns
   a recorded stream verbatim.
-- `POST /v1/responses` — the Responses API surface, in all three modes.
+- `POST …/responses` — the Responses API surface, in all three modes.
   Fake mode returns a completed response whose output text echoes the last
   user input; a `text.format` of `json_schema` makes that text a
   schema-conforming JSON instance and `json_object` makes it a JSON object.
@@ -47,7 +56,7 @@ using Aimock;
 
 builder.Services.AddAimock();          // binds the "Aimock" config section
 // ... build the app ...
-app.MapAimock();                       // /v1/chat/completions, /v1/responses,
+app.MapAimock();                       // …/chat/completions, …/responses,
                                       // /v1/models, /healthz
 ```
 
@@ -90,6 +99,7 @@ the latter two.
     "UpstreamApiKey": "",
     "UpstreamHeaders": { "x-opencode-session": "my-tests" },
     "FakeModel": "aimock-fake",
+    "AcceptAnyBasePath": true,
     "FaultRate": 0,
     "FaultKind": "cycle"
   }
@@ -99,7 +109,9 @@ the latter two.
 `UpstreamApiKey` is sent as the Bearer token in record mode; when empty, the
 caller's own Authorization header is forwarded. `UpstreamHeaders` carries any
 headers a gateway requires (OpenCode Go, for instance, rejects requests without
-`x-opencode-session`).
+`x-opencode-session`). `AcceptAnyBasePath` is the path match described under
+**Endpoints**: `true` accepts the client's base path, `false` accepts only
+`/v1/...`.
 
 Fault injection, fake mode only: `FaultRate` is the fraction of requests that
 get a fault instead of an answer (0 disables it), and `FaultKind` picks which:

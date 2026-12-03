@@ -5,7 +5,12 @@ are in `AGENTS.md` under **Versions and changelog**.
 
 ## Unreleased
 
-Nothing yet.
+- aimock answers at the path the client builds. Chat completions are served at
+  any path ending in `chat/completions` and responses at any path ending in
+  `responses`, so a client pointed at Azure OpenAI's
+  `/openai/v1/...`, `/openai/deployments/{deployment}/...`, or a gateway's
+  staged prefix needs no path mapping. `Aimock:AcceptAnyBasePath` set to
+  `false` keeps aimock on `/v1/` only.
 
 ## aimock-v0.1.0
 

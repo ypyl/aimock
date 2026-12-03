@@ -31,10 +31,14 @@ public sealed class ResponsesTests : IDisposable
     }
 
     private static async Task<(HttpStatusCode Status, string Body)> PostResponsesAsync(
-        WebApplicationFactory<Program> factory, string body)
+        WebApplicationFactory<Program> factory, string body) =>
+        await PostResponsesToAsync(factory, "/v1/responses", body);
+
+    private static async Task<(HttpStatusCode Status, string Body)> PostResponsesToAsync(
+        WebApplicationFactory<Program> factory, string path, string body)
     {
         var response = await factory.CreateClient().PostAsync(
-            "/v1/responses",
+            path,
             new StringContent(body, Encoding.UTF8, "application/json"));
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
@@ -158,6 +162,39 @@ public sealed class ResponsesTests : IDisposable
         var (replayStatus, replayBody) = await PostResponsesAsync(replayer, body);
         Assert.Equal(HttpStatusCode.OK, replayStatus);
         Assert.Equal(canned, replayBody);
+    }
+
+    [Fact(DisplayName = "A responses request under a gateway prefix is answered")]
+    public async Task A_responses_request_under_a_gateway_prefix_is_answered()
+    {
+        using var factory = Factory("fake");
+
+        var (plainStatus, plain) = await PostResponsesAsync(factory, ResponsesBody());
+        var (prefixedStatus, prefixed) =
+            await PostResponsesToAsync(factory, "/openai/va/responses", ResponsesBody());
+
+        Assert.Equal(HttpStatusCode.OK, plainStatus);
+        Assert.Equal(HttpStatusCode.OK, prefixedStatus);
+        Assert.Equal(
+            JsonDocument.Parse(plain).RootElement.GetProperty("id").GetString(),
+            JsonDocument.Parse(prefixed).RootElement.GetProperty("id").GetString());
+        Assert.Equal(OutputText(plain), OutputText(prefixed));
+    }
+
+    [Fact(DisplayName = "A responses request behind a deployment segment is answered")]
+    public async Task A_responses_request_behind_a_deployment_segment_is_answered()
+    {
+        using var factory = Factory("fake");
+
+        var (plainStatus, plain) = await PostResponsesAsync(factory, ResponsesBody());
+        var (status, body) = await PostResponsesToAsync(
+            factory,
+            "/openai/deployments/my-deployment/responses?api-version=2024-10-21",
+            ResponsesBody());
+
+        Assert.Equal(HttpStatusCode.OK, plainStatus);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(OutputText(plain), OutputText(body));
     }
 
     public void Dispose()
